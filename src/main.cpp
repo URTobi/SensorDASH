@@ -81,10 +81,11 @@ void loop() {
     }
 
     now=millis();
-    TouchPoint point{};
-    if(touch.poll(now,point)) {
+    TouchEvent event{};
+    if(touch.poll(now,event)) {
         calendar.update(now);
-        auto action=ui.onTouch(point,now,logger.info(),calendar.stamp());
+        const auto input=ui.onTouchEvent(event,now,logger.info(),calendar.stamp());
+        const auto action=input.action;
         if(action.type==UiActionType::SaveSettings)
             ui.onSettingsSaved(settingsStore.save(ui.settings()));
         if(action.type==UiActionType::SetTime) ui.onTimeSaved(calendar.set(action.seconds,millis()));
@@ -92,7 +93,7 @@ void loop() {
         if(action.type==UiActionType::Eject) logger.requestEject();
         if(action.type==UiActionType::History && logger.requestHistory(lastLogMs,action.seconds))
             ui.openHistory(action.period,now);
-        dirty=true;
+        dirty|=input.redraw;
     }
     if(ui.update(now)) dirty=true;
     if(logger.info().eject!=displayedEject)dirty=true;

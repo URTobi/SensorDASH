@@ -32,14 +32,14 @@ int main(){
     const Measurements sample{{25.1f,45.2f,967.3f}};
     uint32_t now=0,localStamp=0;
     CivilClock::encode({2024,2,29,12,34,56},localStamp);
-    ui.render(canvas,sample,info,true,localStamp);
+    ui.render(canvas,sample,info,nullptr,localStamp);
     assert(canvas.stringColors[0]==0xF800 && canvas.stringColors[1]==0x001F &&
            canvas.stringColors[2]==0x07E0); // Exact RGB565, including pure blue.
     canvas.stringColors.clear();
     auto tap=[&](int x,int y){
         auto a=ui.onTouch(TouchPoint{int16_t(x),int16_t(y)},now+=100,info,localStamp);
         canvas.stringColors.clear();
-        ui.render(canvas,sample,info,true,localStamp);
+        ui.render(canvas,sample,info,nullptr,localStamp);
         return a.type;
     };
     assert(tap(80,290)==UiActionType::None && ui.isGraphPage()); // Reveal only.
@@ -150,5 +150,70 @@ int main(){
     tap(240,290);
     assert(ui.isGraphPage());
     assert(ui.update(now+cfg::OverlayMs));
-    std::cout<<"Touch-Pfade View/exakte Farbe/Map je Kanal/Time/Smooth/Log/Eject, NVS-RAM-Mock OK.\n";
+    // Actual touch-event routing: hold only in Ready history, drag, release.
+    UI cursorUI;
+    GraphSettings styles;
+    assert(styles.setColor(0,0xFFE0));
+    assert(styles.setSmooth(2,10));
+    styles.toggle(1); // cursor always shows all three measurements.
+    cursorUI.loadSettings(styles);
+    HistoryBuffer history;
+    history.reset(480000,480);
+    const Measurements historical{{12.3f,56.7f,999.1f}}, other{{13.4f,57.8f,998.2f}};
+    history.add(makeRecord(1000,historical,localStamp,0));
+    history.add(makeRecord(480000,other,0,0));
+    info={SdState::Ready,HistoryState::Ready,0,0,0,100,4,EjectState::None};
+    uint32_t clock=10000;
+    cursorUI.openHistory(0,clock);
+    auto event=[&](TouchPhase phase,int x,int y,uint32_t delta){
+        clock+=delta;
+        return cursorUI.onTouchEvent({phase,{x,y}},clock,info,localStamp);
+    };
+    assert(cursorUI.update(clock+cfg::OverlayMs));clock+=cfg::OverlayMs;
+    assert(!event(TouchPhase::Down,0,100,0).redraw);
+    assert(cursorUI.cursorX()==-1);
+    assert(!event(TouchPhase::Held,0,100,cfg::CursorHoldMs-1).redraw);
+    assert(event(TouchPhase::Held,0,100,1).redraw && cursorUI.cursorX()==0);
+    canvas.strings.clear();
+    cursorUI.render(canvas,sample,info,&history,localStamp);
+    assert(canvas.strings.size()==7);
+    assert(canvas.strings[0].value=="T 25.1  C" && canvas.strings[0].y==5);
+    assert(canvas.strings[3].value=="T 12.3  C" && canvas.strings[3].y==28 &&
+           canvas.strings[3].color==0xFFE0);
+    assert(canvas.strings[4].value=="rH 56.7 %" && canvas.strings[4].color==0x001F);
+    assert(canvas.strings[5].value=="P 999.1 hPa" && canvas.strings[5].color==0x07E0);
+    assert(canvas.strings[6].value.find("29.02.2024")!=std::string::npos);
+    assert(!event(TouchPhase::Held,0,150,20).redraw);
+    assert(event(TouchPhase::Held,479,100,20).redraw && cursorUI.cursorX()==479);
+    canvas.strings.clear();cursorUI.render(canvas,sample,info,&history,localStamp);
+    assert(canvas.strings[3].value=="T 13.4  C");
+    assert(canvas.strings[6].value.find("Betriebszeit")!=std::string::npos);
+    assert(event(TouchPhase::Held,120,100,20).redraw);
+    canvas.strings.clear();cursorUI.render(canvas,sample,info,&history,localStamp);
+    assert(canvas.strings[3].value=="T --  C" && canvas.strings[4].value=="rH -- %" &&
+           canvas.strings[5].value=="P -- hPa");
+    assert(canvas.strings[6].value.find("Keine Messwerte")!=std::string::npos);
+    assert(event(TouchPhase::Up,120,100,20).redraw && cursorUI.cursorX()==-1);
+    canvas.strings.clear();cursorUI.render(canvas,sample,info,&history,localStamp);
+    assert(canvas.strings.size()==4); // no overlay or second line
+    // A short tap reveals the old overlay, not the cursor.
+    assert(!event(TouchPhase::Down,80,170,20).redraw);
+    assert(event(TouchPhase::Up,80,170,100).redraw && cursorUI.cursorX()==-1);
+    assert(event(TouchPhase::Down,240,290,20).redraw && !cursorUI.isHistory()); // Log
+    assert(!event(TouchPhase::Held,240,290,500).redraw); // no repeated action
+    assert(!event(TouchPhase::Up,240,290,20).redraw);
+    assert(event(TouchPhase::Down,390,290,20).redraw && cursorUI.isGraphPage() && !cursorUI.isHistory());
+    assert(!event(TouchPhase::Held,100,100,500).redraw && cursorUI.cursorX()==-1);
+    // New snapshots and cancelled touch clear the cursor; loading does not arm it.
+    cursorUI.openHistory(0,clock);
+    event(TouchPhase::Down,100,100,20);
+    assert(event(TouchPhase::Held,100,100,cfg::CursorHoldMs).redraw);
+    assert(event(TouchPhase::Cancel,100,100,20).redraw && cursorUI.cursorX()==-1);
+    info.history=HistoryState::Loading;
+    event(TouchPhase::Down,120,100,20);
+    assert(!event(TouchPhase::Held,120,100,500).redraw && cursorUI.cursorX()==-1);
+    info.history=HistoryState::Ready;
+    cursorUI.openHistory(1,clock);
+    assert(cursorUI.cursorX()==-1);
+    std::cout<<"Touch-Pfade View/Map/Time/Smooth/Log/Eject, Cursor-Hold/Drag/Up, farbige Rohwerte und NVS OK.\n";
 }

@@ -11,6 +11,7 @@
 #include <limits>
 #include "LogRecord.h"
 #include "HistoryBuffer.h"
+#include "HistoryCursor.h"
 int main() {
     using namespace cfg;
     for(int c=0;c<Channels;++c) {
@@ -171,5 +172,42 @@ int main() {
     hist.reset(10000,1);
     for(uint64_t t=9200;t<=10000;t+=200)hist.add(makeRecord(t,a));
     assert(hist.samples()==5 && hist.at(479,0).count==1);
+    // Historiencursor: echter Record nahe Pixelmitte, nicht der Mittelwert.
+    assert(hist.cursorAvailable());
+    hist.reset(4800000,4800); // 10 s pro Spalte, erste Mitte 5001 ms
+    hist.add(makeRecord(1000,a,stamp,0));
+    hist.add(makeRecord(4000,a,stamp,0));
+    hist.add(makeRecord(5000,b,stamp+4,123));
+    hist.add(makeRecord(9000,a,stamp+8,0));
+    auto point=hist.pointAt(0);
+    assert(point && point->tickMs==5000 && point->sample.value[0]==b.value[0] &&
+           point->localStamp==stamp+4 && point->localMs==123);
+    assert(hist.at(0,0).count==4 && hist.at(0,0).mean()!=point->sample.value[0]);
+    assert(!hist.pointAt(-1) && !hist.pointAt(480) && !hist.pointAt(1));
+    hist.add(makeRecord(5002,a,stamp+4,125)); // tie: older stays
+    assert(hist.pointAt(0)->tickMs==5000);
+    LogRecord corruptPoint=makeRecord(5001,a);
+    corruptPoint.crc^=1;
+    hist.add(corruptPoint);
+    assert(hist.pointAt(0)->tickMs==5000);
+    hist.add(makeRecord(4800000,b));
+    assert(hist.pointAt(479)->tickMs==4800000);
+    hist.reset(60000,3600); // negative start; right edge is populated only
+    assert(!hist.pointAt(0) && !hist.pointAt(479));
+    hist.add(makeRecord(60000,a));assert(hist.pointAt(479)->tickMs==60000);
+    // Partial invalid raw record remains partial, never interpolated.
+    hist.reset(480000,480);
+    Measurements incomplete{{NAN,23.f,1000.f}};
+    hist.add(makeRecord(1000,incomplete));
+    assert(hist.pointAt(0) && !hist.pointAt(0)->sample.valid(0) &&
+           hist.pointAt(0)->sample.value[1]==23.f);
+    HistoryCursor cursor;
+    cursor.begin({40,50},0xFFFFFF00u);
+    assert(!cursor.hold({90,50},uint32_t(0xFFFFFF00u+cfg::CursorHoldMs-1)));
+    assert(cursor.hold({90,50},uint32_t(0xFFFFFF00u+cfg::CursorHoldMs)) && cursor.x()==90);
+    assert(cursor.hold({-3,50},500) && cursor.x()==0);
+    assert(cursor.hold({900,50},501) && cursor.x()==479);
+    assert(!cursor.release(502) && cursor.x()==-1);
+    cursor.begin({40,50},1000);assert(cursor.release(1100));
     std::cout<<"Mapping, Rohwert-Ringpuffer, GraphSettings, Zahleneingabe, Touch, Overlay, Kalender, fest 1 Hz, Smooth/Rohwerte, CRC und Historie OK.\n";
 }

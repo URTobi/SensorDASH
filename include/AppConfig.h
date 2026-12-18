@@ -18,6 +18,8 @@ constexpr uint32_t I2cHz = 100000;
 constexpr int TouchReset = 18, TouchIrq = 17;
 constexpr uint8_t TouchAddress = 0x38;
 constexpr uint32_t TouchPollMs = 20;
+constexpr uint32_t CursorHoldMs = 350; // kurzer Tap bleibt Menue, Halten aktiviert den Cursor.
+constexpr uint32_t TouchReleaseTimeoutMs = 300; // bei I2C-Ausfall Cursor nicht festhalten
 // FT6336U-Rohdaten: Portrait 320x480, danach Rotation 1.
 // Bei anderer Touch-Einbaulage die folgenden Schalter anpassen.
 constexpr bool TouchRawSwapXY = false;

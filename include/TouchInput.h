@@ -5,9 +5,12 @@
 class TouchInput {
 public:
     void begin();
-    // Ein Ereignis beim Aufsetzen des Fingers, keine Wiederholung beim Halten.
-    bool poll(uint32_t now, TouchPoint& point);
+    // Down einmal, Held regelmaessig (auch ohne Bewegung), Up einmal.
+    bool poll(uint32_t now, TouchEvent& event);
 private:
     bool pressed_ = false;
-    uint32_t lastPoll_ = 0;
+    uint32_t lastPoll_ = 0,lastContact_ = 0;
+    TouchPoint lastPoint_{};
+    bool release(TouchEvent& event);
+    bool failedPoll(uint32_t now,TouchEvent& event);
 };

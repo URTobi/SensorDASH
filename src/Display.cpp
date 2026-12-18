@@ -100,8 +100,15 @@ void Display::render(const GraphBuffer& graph,const Measurements& sample,const U
         }
     }
 
-    // Immer dieselben neuesten Rohmesswerte fuer Kopfzeile und Livegraph.
-    ui.render(*canvas,sample,log,history && log.history==HistoryState::Ready && history->samples()!=0,localStamp);
+    // Senkrechter, gestrichelter Cursor. Keine Aenderung des Graph-Mappings.
+    const int cursorX=ui.cursorX();
+    if(cursorX>=0 && history && log.history==HistoryState::Ready){
+        for(int y=63;y<cfg::Height;y+=7)
+            canvas->drawFastVLine(cursorX,y,(cfg::Height-y<4?cfg::Height-y:4),0xBDF7);
+    }
+
+    // Obere Zeile immer Live-Rohwerte, darunter optional der Log-Cursor.
+    ui.render(*canvas,sample,log,history,localStamp);
     if (spriteReady_) frame_.pushSprite(0, 0);
     else endWrite();
 }

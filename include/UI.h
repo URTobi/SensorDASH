@@ -8,12 +8,18 @@
 #include "NumberEntry.h"
 #include "LogInfo.h"
 #include "CivilClock.h"
+#include "HistoryBuffer.h"
+#include "HistoryCursor.h"
 
 enum class UiActionType { None, Flush, Eject, History, SaveSettings, SetTime };
 struct UiAction { UiActionType type; uint32_t seconds; int period; }; // seconds: Zeitraum oder lokaler Zeitstempel
 
+struct UiInputResult { UiAction action; bool redraw; };
+
 class UI {
 public:
+    UiInputResult onTouchEvent(const TouchEvent& event,uint32_t now,const LogInfo& info,uint32_t localStamp);
+    int cursorX() const {return isHistory()?cursor_.x():-1;}
     UiAction onTouch(TouchPoint point,uint32_t now,const LogInfo& info,uint32_t localStamp);
     bool update(uint32_t now) {return isGraphPage() && overlay_.update(now);}
     void openHistory(int period,uint32_t now);
@@ -25,11 +31,12 @@ public:
     void onSettingsSaved(bool ok);
     void onTimeSaved(bool ok);
     void render(lgfx::LovyanGFX& canvas,const Measurements& sample,const LogInfo& info,
-                bool hasHistorySamples,uint32_t localStamp) const;
+                const HistoryBuffer* history,uint32_t localStamp) const;
 private:
     enum class Page { Live, History, View, Color, Settings, Mapping, Time, Smooth, Keypad, TimeKeypad, Log };
     Page page_=Page::Live,origin_=Page::Live;
     OverlayState overlay_;
+    HistoryCursor cursor_;
     GraphSettings settings_;
     cfg::Range draftRange_{};
     uint8_t draftSmooth_[cfg::Channels]{};

@@ -2,6 +2,8 @@
 #include "AppConfig.h"
 
 struct TouchPoint { int x, y; };
+enum class TouchPhase : uint8_t { Down, Held, Up, Cancel };
+struct TouchEvent { TouchPhase phase; TouchPoint point; };
 struct TouchRect {
     int x, y, w, h;
     bool contains(TouchPoint point) const {

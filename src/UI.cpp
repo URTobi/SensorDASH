@@ -39,14 +39,13 @@ constexpr TouchRect KeyRect(int i){return {20+(i%4)*112,110+(i/4)*39,104,34};}
 const char* const KeyLabels[]={"7","8","9","DEL","4","5","6","CLR","1","2","3","+/-","0",".","Cancel","OK"};
 constexpr int KeyDigits[]={7,8,9,-1,4,5,6,-1,1,2,3,-1,0,-1,-1,-1};
 
-void drawMetric(lgfx::LovyanGFX& c,int channel,const char* text,uint16_t color,bool degree=false) {
+void drawMetric(lgfx::LovyanGFX& c,int channel,const char* text,uint16_t color,bool degree=false,int y=5) {
     c.setTextDatum(lgfx::textdatum_t::top_left);
     c.setTextSize(2);
     int width=c.textWidth(text);
     if(width>150){c.setTextSize(1);width=c.textWidth(text);}
     const int center=(2*channel+1)*cfg::Width/6;
     const int x=center-width/2;
-    constexpr int y=5;
     c.fillRoundRect(x-4,y-3,width+8,22,3,Black);
     c.setTextColor(color,Black);
     c.drawString(text,x,y);
@@ -70,19 +69,47 @@ void button(lgfx::LovyanGFX& c,TouchRect r,const char* label,uint16_t fill=Butto
     if(c.textWidth(label)>r.w-8)c.setTextSize(1);
     c.drawString(label,r.x+r.w/2,r.y+r.h/2);
 }
-void header(lgfx::LovyanGFX& c,const Measurements& s,const GraphSettings& settings) {
+void header(lgfx::LovyanGFX& c,const Measurements& s,const GraphSettings& settings,int y=5) {
     char text[32];
     if(s.valid(cfg::Temperature)) snprintf(text,sizeof text,"T %.1f  C",s.value[cfg::Temperature]);
     else snprintf(text,sizeof text,"T --  C");
-    drawMetric(c,cfg::Temperature,text,settings.style(cfg::Temperature).color,true);
+    drawMetric(c,cfg::Temperature,text,settings.style(cfg::Temperature).color,true,y);
 
     if(s.valid(cfg::Humidity)) snprintf(text,sizeof text,"rH %.1f %%",s.value[cfg::Humidity]);
     else snprintf(text,sizeof text,"rH -- %%");
-    drawMetric(c,cfg::Humidity,text,settings.style(cfg::Humidity).color);
+    drawMetric(c,cfg::Humidity,text,settings.style(cfg::Humidity).color,false,y);
 
     if(s.valid(cfg::Pressure)) snprintf(text,sizeof text,"P %.1f hPa",s.value[cfg::Pressure]);
     else snprintf(text,sizeof text,"P -- hPa");
-    drawMetric(c,cfg::Pressure,text,settings.style(cfg::Pressure).color);
+    drawMetric(c,cfg::Pressure,text,settings.style(cfg::Pressure).color,false,y);
+}
+// zweite Kopfzeile nur waehrend eines aktiven Cursors; echte SD-Rohwerte.
+void cursorHeader(lgfx::LovyanGFX& c,const GraphSettings& settings,
+                  const HistoryBuffer* history,int x){
+    // Full-width schwarzer Streifen, damit keine Linien durch die Ziffern laufen.
+    c.fillRect(0,24,cfg::Width,39,Black);
+    const auto* point=history?history->pointAt(x):nullptr;
+    header(c,point?point->sample:Measurements::missing(),settings,28);
+    char b[80];
+    if(!history || !history->cursorAvailable()){
+        snprintf(b,sizeof b,"LOG: Cursor-RAM fehlt | oben LIVE");
+    } else if(!point){
+        snprintf(b,sizeof b,"LOG: Keine Messwerte an dieser Stelle | oben LIVE");
+    } else {
+        CivilDateTime t{};
+        if(CivilClock::decode(point->localStamp,t)){
+            snprintf(b,sizeof b,"LOG: %02d.%02d.%04d %02d:%02d:%02d.%03lu | Rohwert | oben LIVE",
+                t.day,t.month,t.year,t.hour,t.minute,t.second,
+                (unsigned long)point->localMs);
+        } else {
+            // Relative Betriebszeit des exakt ausgewaehlten Records zum Snapshot-Ende.
+            const uint64_t delta=history->end()-point->tickMs,sec=delta/1000u;
+            snprintf(b,sizeof b,"LOG: -%02lu:%02lu:%02lu.%03lu Betriebszeit | Rohwert | oben LIVE",
+                     (unsigned long)(sec/3600u),(unsigned long)((sec/60u)%60u),
+                     (unsigned long)(sec%60u),(unsigned long)(delta%1000u));
+        }
+    }
+    textAt(c,6,53,b,Gray,1);
 }
 const char* sdLabel(SdState state) {
     switch(state) {
@@ -159,6 +186,44 @@ void UI::openKeypad(bool editMin){
     editingMin_=editMin;
     entry_.begin(editMin?draftRange_.min:draftRange_.max);
     page_=Page::Keypad;clearNotice();
+}
+
+UiInputResult UI::onTouchEvent(const TouchEvent& event,uint32_t now,const LogInfo& info,uint32_t localStamp){
+    const UiAction none{UiActionType::None,0,0};
+    const bool ready=isHistory() && info.history==HistoryState::Ready;
+    if(event.phase==TouchPhase::Down){
+        cursor_.reset();
+        const auto p=event.point;
+        const bool menuButton=overlay_.visible() &&
+            (ViewButton.contains(p) || LogButton.contains(p) || SettingsButton.contains(p));
+        if(ready && !menuButton){
+            // Tap erst bei Up ausfuehren. Ein Hold soll nicht das Menue oeffnen.
+            cursor_.begin(p,now);
+            return {none,false};
+        }
+        // Live und alle Menues behalten die bisherige Down-Bedienung.
+        return {onTouch(p,now,info,localStamp),true};
+    }
+    if(!cursor_.tracking())return {none,false};
+    if(!ready || event.phase==TouchPhase::Cancel){
+        const bool changed=cursor_.active();
+        cursor_.reset();
+        return {none,changed};
+    }
+    if(event.phase==TouchPhase::Held){
+        const bool changed=cursor_.hold(event.point,now);
+        if(cursor_.active())overlay_.hide();
+        return {none,changed};
+    }
+    // Up: Cursor ausblenden; nur echte kurze Taps zeigen das Menue.
+    const bool visible=cursor_.active();
+    if(cursor_.release(now)){
+        // Nur den Tap zum Einblenden verwenden; nie durch ein zwischenzeitlich
+        // eingeblendetes Menue versehentlich einen Button ausloesen.
+        overlay_.onTouch(now);
+        return {none,true};
+    }
+    return {none,visible};
 }
 
 UiAction UI::onTouch(TouchPoint point,uint32_t now,const LogInfo& info,uint32_t localStamp) {
@@ -284,26 +349,31 @@ UiAction UI::onTouch(TouchPoint point,uint32_t now,const LogInfo& info,uint32_t 
 }
 void UI::openHistory(int period,uint32_t now){
     if(period<0 || period>=5)return;
+    cursor_.reset();
     period_=period;page_=origin_=Page::History;overlay_.onTouch(now);
 }
 
 void UI::render(lgfx::LovyanGFX& canvas,const Measurements& sample,const LogInfo& info,
-                bool hasHistorySamples,uint32_t localStamp) const {
+                const HistoryBuffer* history,uint32_t localStamp) const {
     canvas.setFont(&lgfx::fonts::Font0);
     header(canvas,sample,settings_);
     if(isGraphPage()){
         if(isHistory()){
             char b[70];
-            snprintf(b,sizeof b,"LOG: %s | Zahlen live",PeriodLabel[period_]);
-            canvas.setTextSize(1);
-            canvas.fillRect(0,27,canvas.textWidth(b)+12,12,Black);
-            textAt(canvas,6,27,b,Gray,1);
+            if(cursorX()>=0 && info.history==HistoryState::Ready){
+                cursorHeader(canvas,settings_,history,cursorX());
+            } else {
+                snprintf(b,sizeof b,"LOG: %s | Zahlen live",PeriodLabel[period_]);
+                canvas.setTextSize(1);
+                canvas.fillRect(0,27,canvas.textWidth(b)+12,12,Black);
+                textAt(canvas,6,27,b,Gray,1);
+            }
             if(info.history==HistoryState::Loading){
                 snprintf(b,sizeof b,"Lade Log: %lu %%",(unsigned long)info.progress);
                 textAt(canvas,25,154,b);
             } else if(info.history==HistoryState::Error)textAt(canvas,25,154,"SD-Log nicht lesbar",0xF800);
             else if(info.history==HistoryState::Cancelled)textAt(canvas,25,154,"Log-Lesen abgebrochen",Gray);
-            else if(info.history==HistoryState::Ready && !hasHistorySamples)
+            else if(info.history==HistoryState::Ready && (!history || !history->samples()))
                 textAt(canvas,25,154,"Keine Messwerte",Gray);
         }
         if(overlay_.visible()){

@@ -9,7 +9,7 @@ Nur verwenden, wenn SensorDASH weiterhin einen Mount-Fehler anzeigt.
 - Das Display bleibt bewusst unbenutzt. Die Karte wird nur eingebunden
   und Kartentyp/Groesse gelesen. Keine Datei wird geoeffnet oder geaendert,
   keine automatische Formatierung.
-- Anschliessend das normale SensorDASH_SafeEject-Projekt wieder flashen.
+- Anschliessend das normale SensorDASH_HistoryCursor-Projekt wieder flashen.
 
 Falls beide Modi auch ohne Display und Logging scheitern, das Dateisystem
 am PC pruefen (zuerst Dateien sichern!) und moeglichst eine bekannte

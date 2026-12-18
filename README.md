@@ -1,6 +1,6 @@
-# SensorDASH – Stufe 9: Safely Eject / feste 1 Hz / Smooth
+# SensorDASH – Stufe 10: Historiencursor / Safely Eject / feste 1 Hz
 
-Basis ist Stufe 8 (SensorDASH_Smooth) mit ES3C40P,
+Basis ist Stufe 9 (SensorDASH_SafeEject) mit ES3C40P,
 ST7796S, FT6336U und BME280. Weiterhin PlatformIO, Arduino-ESP32,
 LovyanGFX 1.3.1 und Adafruit BME280 2.3.0. SD_MMC und Preferences (NVS)
 stammen aus dem Arduino-Framework. Keine weitere externe Bibliothek.
@@ -87,10 +87,54 @@ geoeffneten Menue erfolgt keine automatische Rueckkehr.
   vertikale Striche Min/Max. So bleiben auch Spitzen erhalten.
   Bei kurzer Vorgeschichte bleiben aeltere Bereiche leer. Die Kopfzeile
   zeigt weiter LIVE-Messwerte (in der Historie gekennzeichnet).
-  Ein Tap blendet dieselben drei Buttons ein. Ueber Log > Live gelangst
+  Finger ca. 350 ms auf den Graph halten: senkrechter Cursor und
+  zweite Kopfzeile mit den drei historischen Rohwerten. Finger nach links
+  oder rechts ziehen, um die Stelle zu wechseln. Beim Loslassen
+  verschwinden Cursor und zweite Zeile. Kurzer Tap blendet weiterhin
+  dieselben drei Buttons ein; sichtbare Buttons sind sofort antippbar. Ueber Log > Live gelangst
   du zur Liveansicht zurueck. Zum Aktualisieren eines Snapshots erneut
   den Zeitraum waehlen. Abtastung und Aufzeichnung laufen weiter, solange
   kein SD-Auswurf angefordert wurde.
+
+### Historiencursor: Messwert zu einem Zeitpunkt
+
+1. Im Log-Menue einen Zeitraum auswaehlen und warten, bis der Graph geladen ist.
+2. Finger an die gewuenschte X-Position setzen und mindestens 350 ms halten.
+3. Der Cursor zeigt die ausgewaehlte Spalte. Die obere Zeile bleibt LIVE,
+   darunter erscheinen Temperatur, rH und Druck des tatsaechlich gespeicherten
+   Messdatensatzes in den eingestellten Farben (je eine Nachkommastelle).
+   Auch ausgeblendete Graphen haben weiterhin historische Zahlenwerte.
+4. Eine kleine Beschriftung nennt das aufgezeichnete Datum und die Uhrzeit.
+   Ohne gestellte Uhr wird stattdessen der Abstand in Betriebszeit zum
+   Ende der geladenen Momentaufnahme angezeigt. Das ist keine reale
+   Zeitangabe bei ausgeschaltetem Geraet.
+5. Horizontal ziehen, um andere Stellen auszuwaehlen. Loslassen blendet
+   die zweite Zeile und den Cursor wieder aus.
+
+Die Historie verdichtet einen Zeitraum auf 480 sichtbare Spalten. Je Spalte
+wird zusaetzlich zum Min/Max/Mittelwert der echte CRC-gueltige Datensatz
+gespeichert, dessen Messzeit am naechsten zur Spaltenmitte liegt.
+Bei gleichem Abstand gewinnt der aeltere Datensatz. Alle drei angezeigten
+Rohwerte stammen aus demselben Record; es gibt keine Interpolation und
+keine Glattung der Cursor-Zahlen. Deshalb koennen die Werte von der
+geglaetteten bzw. gemittelten Graphlinie abweichen. Fehlende Messwerte
+erscheinen als --. Leere Spalten werden nicht mit Nachbarwerten aufgefuellt.
+
+| Historienfenster | Zeit pro horizontalem Pixel |
+|---|---|
+| 1 h | ca. 7,5 s |
+| 4 h | 30 s |
+| 12 h | 90 s |
+| 24 h | 3 min |
+| 7 Tage | 21 min |
+
+Der Cursor verwendet ausschliesslich den bereits geladenen RAM-Snapshot.
+Es gibt keine zusaetzlichen SD-Zugriffe beim Halten oder Verschieben.
+Der zusaetzliche Speicher (ca. 15 KiB) wird erst bei der ersten
+Historienabfrage bevorzugt im PSRAM reserviert, also nicht vor dem
+SD-Mount. Wenn kein genuegender Speicher vorhanden ist, bleibt der
+Graph verfuegbar und beim Halten erscheint "Cursor-RAM fehlt".
+Das binaere Logformat und der CSV-Export sind unveraendert.
 
 ### Festes Messraster und Darstellungsglattung
 
@@ -131,7 +175,9 @@ Wenn die Buttons an falschen Stellen reagieren (Digitizer-Einbaulage),
 in `include/AppConfig.h` die passenden `TouchFlipX`, `TouchFlipY` bzw.
 `TouchRawSwapXY` anpassen. Default: false bei allen drei. Die Transformation
 ist auf dem PC getestet, die tatsaechliche Touch-Ausrichtung muss am Board
-geprueft werden.
+geprueft werden. TouchInput liefert Down, Held, Up und bei anhaltendem
+I2C-Lesefehler Cancel. Menuebuttons reagieren weiterhin nur einmal
+pro Tap, auch bei langem Halten.
 
 ## SD-Start und Diagnose
 
@@ -175,7 +221,7 @@ laesst sich ohne die Ausgabe des echten Boards nicht sicher bestimmen.
 
 1. ESP32 ausschalten, bestehende SD-Karte korrekt einstecken; nicht formatieren
    und nicht im laufenden Betrieb entfernen.
-2. Neues Projekt `SensorDASH_SafeEject` in PlatformIO oeffnen, kompilieren und flashen.
+2. Neues Projekt `SensorDASH_HistoryCursor` in PlatformIO oeffnen, kompilieren und flashen.
 3. Seriellen Monitor mit 115200 Baud oeffnen und RESET druecken.
 4. Im Log-Menue muss bei Erfolg "SD bereit (4 Bit)" oder "SD bereit (1 Bit)"
    erscheinen. Nach einigen Messungen "Puffer" beobachten, dann "Speichern"
@@ -363,11 +409,12 @@ bis zu drei Nachkommastellen enthalten.
 | SdSyncWrite.cpp/.h | Gepruefte POSIX-Blockschreibung mit fsync und close |
 | CivilClock.cpp/.h | lokale Kalenderzeit, Datumskontrolle, millis-Ueberlauf |
 | LogRecord.cpp/.h | v1/v2/v3-Formate, Subsekunden, CRC |
-| HistoryBuffer.cpp/.h | Min/Max/Mittelwert-Aggregation |
+| HistoryBuffer.cpp/.h | Min/Max/Mittelwert-Aggregation und je Spalte ein echter Cursor-Messdatensatz |
+| HistoryCursor.h | Hold/Drag/Release-Zustand und Cursor-X-Position |
 
 ## Teststatus / Inbetriebnahme
 
-Neuen Projektordner **SensorDASH_SafeEject** oeffnen. Keine CPP-Dateien aus
+Neuen Projektordner **SensorDASH_HistoryCursor** oeffnen. Keine CPP-Dateien aus
 alten Stufen im src-Ordner belassen.
 
     pio run -e es3c40p
@@ -385,12 +432,19 @@ Mitternachtswechsel, Zeitkorrektur, Millisekunden, Excel-DE und CRC. Die Safe-Ej
 Schreib-/Sync- und Ruecklesefehler, Retry, abgemeldeten SD-Status, gestoppte
 Dateizugriffe und Logkontinuitaet nach Neustart. Die POSIX-Schreibroutine
 wurde zusaetzlich mit echten Dateien am PC getestet.
+Die Cursor-Tests pruefen Hold/Drag/Release, einzelne Menuetaps, I2C-Fehler,
+exakte RGB565-Farben, Auswahl des naechsten CRC-gueltigen Records,
+v1/v2/v3-Zeitfelder, leere Spalten und unveraenderte Rohwerte bei Smooth.
 Die Test-Stubs werden nicht in die ESP32-Firmware eingebunden.
 
     g++ -std=c++11 -O2 -Iinclude src/GraphBuffer.cpp src/LogRecord.cpp src/HistoryBuffer.cpp src/NumberEntry.cpp src/CivilClock.cpp tests/test_logic.cpp -o test_logic
     ./test_logic
-    g++ -std=c++11 -O2 -Itests/host_stubs -Iinclude src/UI.cpp src/SettingsStore.cpp src/NumberEntry.cpp src/CivilClock.cpp tests/test_ui.cpp -o test_ui
+    g++ -std=c++11 -O2 -Itests/host_stubs -Iinclude src/UI.cpp src/SettingsStore.cpp src/NumberEntry.cpp src/CivilClock.cpp src/HistoryBuffer.cpp src/LogRecord.cpp tests/test_ui.cpp -o test_ui
     ./test_ui
+    g++ -std=c++11 -O2 -Itests/host_stubs -Iinclude src/TouchInput.cpp tests/test_touch.cpp -o test_touch
+    ./test_touch
+    g++ -std=c++11 -O2 -DARDUINO_ARCH_ESP32 -Itests/host_stubs -Iinclude src/HistoryBuffer.cpp src/LogRecord.cpp src/CivilClock.cpp tests/test_cursor_ram.cpp -o test_cursor_ram
+    ./test_cursor_ram
     g++ -std=c++11 -O2 -DSENSORDASH_HOST_TEST -Itests/host_stubs -Iinclude src/SdLogger.cpp src/LogRecord.cpp src/CivilClock.cpp src/HistoryBuffer.cpp tests/test_sd.cpp -o test_sd
     ./test_sd
     g++ -std=c++11 -O2 -Iinclude src/SdSyncWrite.cpp tests/test_sync.cpp -o test_sync
@@ -410,6 +464,10 @@ Erstellungsumgebung moeglich. Bitte am Board insbesondere testen:
 - ESP32 mit eingelegter Karte neu starten. Aufzeichnung muss anknuepfen.
   Graph-Einstellungen bleiben; die Uhr muss neu gestellt werden.
 - Alte SD-Karte und v1/v2-Dateien weiterverwenden, Logansicht abrufen.
+- Im geladenen Loggraph kurz tippen (Buttons) und dann halten
+  (Cursor und historische Kopfzeile), langsam seitlich ziehen und loslassen.
+  Rohwerte mit dem CSV-Export und Zeitstempeln vergleichen. Leere Spalten
+  pruefen. Livezahl muss waehrenddessen weiter aktualisiert werden.
 - Falls die Touchkoordinaten nicht zur Darstellung passen, siehe Touch-Hinweise.
 
 Hardware-Pinbelegung: https://www.lcdwiki.com/4.0inch_ESP32-S3_Display

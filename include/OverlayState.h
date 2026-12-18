@@ -18,6 +18,7 @@ public:
         return false;
     }
     bool visible() const { return visible_; }
+    void hide(){visible_=false;}
 private:
     bool visible_ = false;
     uint32_t lastTouch_ = 0;

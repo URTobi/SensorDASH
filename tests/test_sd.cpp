@@ -105,6 +105,14 @@ int main(){
     assert(logger.history().samples()==5);
     SdLoggerTest::history(logger,712000,2);
     assert(logger.history().samples()==6);
+    assert(logger.history().pointAt(479) && logger.history().pointAt(479)->tickMs==712000 &&
+           logger.history().pointAt(479)->localStamp==stamp-3600);
+    SdLoggerTest::history(logger,710000,1);
+    assert(logger.history().pointAt(479) && logger.history().pointAt(479)->tickMs==710000 &&
+           logger.history().pointAt(479)->localStamp==stamp);
+    SdLoggerTest::history(logger,700000,1);
+    assert(logger.history().pointAt(479) && logger.history().pointAt(479)->tickMs==700000 &&
+           logger.history().pointAt(479)->localStamp==0);
     auto legacy=SD_MMC.open("/sensordash-v1.bin",FILE_READ);
     assert(legacy.size()==700*sizeof(LegacyLogRecord));
     auto v2=SD_MMC.open("/sensordash-v2.bin",FILE_READ);
